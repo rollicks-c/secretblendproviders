@@ -55,21 +55,21 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/rollicks-c/secretblendproviders/bitwarden/api.go (0.0%)</option>
+				<option value="file0">github.com/rollicks-c/secretblendproviders/bitwarden/api.go (82.7%)</option>
 				
-				<option value="file1">github.com/rollicks-c/secretblendproviders/bitwarden/client.go (0.0%)</option>
+				<option value="file1">github.com/rollicks-c/secretblendproviders/bitwarden/client.go (71.4%)</option>
 				
-				<option value="file2">github.com/rollicks-c/secretblendproviders/bitwarden/requests.go (0.0%)</option>
+				<option value="file2">github.com/rollicks-c/secretblendproviders/bitwarden/launch_detached.go (89.3%)</option>
 				
-				<option value="file3">github.com/rollicks-c/secretblendproviders/bitwarden/server.go (0.0%)</option>
+				<option value="file3">github.com/rollicks-c/secretblendproviders/bitwarden/launch_systemd.go (100.0%)</option>
 				
-				<option value="file4">github.com/rollicks-c/secretblendproviders/envvar/api.go (43.8%)</option>
+				<option value="file4">github.com/rollicks-c/secretblendproviders/bitwarden/requests.go (88.0%)</option>
 				
-				<option value="file5">github.com/rollicks-c/secretblendproviders/envvar/inject.go (100.0%)</option>
+				<option value="file5">github.com/rollicks-c/secretblendproviders/bitwarden/server.go (100.0%)</option>
 				
-				<option value="file6">github.com/rollicks-c/secretblendproviders/internal/network/api.go (0.0%)</option>
+				<option value="file6">github.com/rollicks-c/secretblendproviders/envvar/api.go (43.8%)</option>
 				
-				<option value="file7">github.com/rollicks-c/secretblendproviders/internal/network/network.go (0.0%)</option>
+				<option value="file7">github.com/rollicks-c/secretblendproviders/envvar/inject.go (100.0%)</option>
 				
 				<option value="file8">github.com/rollicks-c/secretblendproviders/onepassword/api.go (0.0%)</option>
 				
@@ -109,17 +109,12 @@ import (
         "errors"
         "fmt"
         "net/http"
+        "net/url"
         "strings"
 
         "github.com/rollicks-c/configcove"
         "github.com/rollicks-c/secretblend"
 )
-
-type Client struct {
-        apiServer *apiServer
-}
-
-type Option func(c *Client)
 
 func Register() error <span class="cov0" title="0">{
 
@@ -137,140 +132,145 @@ func Register() error <span class="cov0" title="0">{
         return nil</span>
 }
 
-func NewClient(dataDir string, options ...Option) (*Client, error) <span class="cov0" title="0">{
+func NewClient(dataDir string, options ...Option) (*Client, error) <span class="cov8" title="1">{
 
-        // start api server
-        server := &amp;apiServer{
-                dataDir: dataDir,
-        }
-        if err := server.start(); err != nil </span><span class="cov0" title="0">{
+        server := newAPIServer(dataDir)
+        if err := server.ensureRunning(); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
-        // create api client
-        <span class="cov0" title="0">client := &amp;Client{
-                apiServer: server,
-        }
-        for _, opt := range options </span><span class="cov0" title="0">{
-                opt(client)
-        }</span>
-
-        // get ready to accept requests
-        <span class="cov0" title="0">if err := client.init(); err != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">client := newClient(server.getURL(), options...)
+        if err := client.init(); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
-        <span class="cov0" title="0">return client, nil</span>
-
+        <span class="cov8" title="1">return client, nil</span>
 }
 
-func (c Client) LoadSecret(uri string) (string, error) <span class="cov0" title="0">{
+func (c Client) LoadSecret(uri string) (string, error) <span class="cov8" title="1">{
         parts := strings.Split(uri, "/")
-        if len(parts) != 2 </span><span class="cov0" title="0">{
+        if len(parts) != 2 </span><span class="cov8" title="1">{
                 return "", fmt.Errorf("invalid uri: %s", uri)
         }</span>
 
-        <span class="cov0" title="0">itemID := parts[0]
+        <span class="cov8" title="1">itemID := parts[0]
         item, err := c.GetItem(itemID)
-        if err != nil </span><span class="cov0" title="0">{
+        if err != nil </span><span class="cov8" title="1">{
                 return "", err
         }</span>
 
-        <span class="cov0" title="0">keyExp := parts[1]
+        <span class="cov8" title="1">keyExp := parts[1]
         switch keyExp </span>{
-        case "username":<span class="cov0" title="0">
+        case "username":<span class="cov8" title="1">
                 // Login.Username takes precedence; if empty (e.g. Identity-type
                 // item) fall back to Identity.Username so callers can address
                 // the identity field by its canonical name.
-                if item.Login.Username != "" </span><span class="cov0" title="0">{
+                if item.Login.Username != "" </span><span class="cov8" title="1">{
                         return item.Login.Username, nil
                 }</span>
                 <span class="cov0" title="0">return item.Identity.Username, nil</span>
-        case "password":<span class="cov0" title="0">
+        case "password":<span class="cov8" title="1">
                 return item.Login.Password, nil</span>
         // Card-type fields (item.Type == 3). Names match the JSON returned
         // by `bw get item` so callers can request `number`, `code`, etc.
-        case "cardholderName":<span class="cov0" title="0">
+        case "cardholderName":<span class="cov8" title="1">
                 return item.Card.CardholderName, nil</span>
-        case "brand":<span class="cov0" title="0">
+        case "brand":<span class="cov8" title="1">
                 return item.Card.Brand, nil</span>
-        case "number":<span class="cov0" title="0">
+        case "number":<span class="cov8" title="1">
                 return item.Card.Number, nil</span>
-        case "expMonth":<span class="cov0" title="0">
+        case "expMonth":<span class="cov8" title="1">
                 return item.Card.ExpMonth, nil</span>
-        case "expYear":<span class="cov0" title="0">
+        case "expYear":<span class="cov8" title="1">
                 return item.Card.ExpYear, nil</span>
-        case "code":<span class="cov0" title="0">
+        case "code":<span class="cov8" title="1">
                 return item.Card.Code, nil</span>
         // Identity-type fields (item.Type == 4).
-        case "title":<span class="cov0" title="0">
+        case "title":<span class="cov8" title="1">
                 return item.Identity.Title, nil</span>
-        case "firstName":<span class="cov0" title="0">
+        case "firstName":<span class="cov8" title="1">
                 return item.Identity.FirstName, nil</span>
-        case "middleName":<span class="cov0" title="0">
+        case "middleName":<span class="cov8" title="1">
                 return item.Identity.MiddleName, nil</span>
-        case "lastName":<span class="cov0" title="0">
+        case "lastName":<span class="cov8" title="1">
                 return item.Identity.LastName, nil</span>
-        case "address1":<span class="cov0" title="0">
+        case "address1":<span class="cov8" title="1">
                 return item.Identity.Address1, nil</span>
-        case "address2":<span class="cov0" title="0">
+        case "address2":<span class="cov8" title="1">
                 return item.Identity.Address2, nil</span>
-        case "address3":<span class="cov0" title="0">
+        case "address3":<span class="cov8" title="1">
                 return item.Identity.Address3, nil</span>
-        case "city":<span class="cov0" title="0">
+        case "city":<span class="cov8" title="1">
                 return item.Identity.City, nil</span>
-        case "state":<span class="cov0" title="0">
+        case "state":<span class="cov8" title="1">
                 return item.Identity.State, nil</span>
-        case "postalCode":<span class="cov0" title="0">
+        case "postalCode":<span class="cov8" title="1">
                 return item.Identity.PostalCode, nil</span>
-        case "country":<span class="cov0" title="0">
+        case "country":<span class="cov8" title="1">
                 return item.Identity.Country, nil</span>
-        case "company":<span class="cov0" title="0">
+        case "company":<span class="cov8" title="1">
                 return item.Identity.Company, nil</span>
-        case "email":<span class="cov0" title="0">
+        case "email":<span class="cov8" title="1">
                 return item.Identity.Email, nil</span>
-        case "phone":<span class="cov0" title="0">
+        case "phone":<span class="cov8" title="1">
                 return item.Identity.Phone, nil</span>
-        case "ssn":<span class="cov0" title="0">
+        case "ssn":<span class="cov8" title="1">
                 return item.Identity.SSN, nil</span>
-        case "passportNumber":<span class="cov0" title="0">
+        case "passportNumber":<span class="cov8" title="1">
                 return item.Identity.PassportNumber, nil</span>
-        case "licenseNumber":<span class="cov0" title="0">
+        case "licenseNumber":<span class="cov8" title="1">
                 return item.Identity.LicenseNumber, nil</span>
-        default:<span class="cov0" title="0">
+        default:<span class="cov8" title="1">
                 return "", fmt.Errorf("invalid key: %s", keyExp)</span>
         }
 
 }
 
-func (c Client) Check() error <span class="cov0" title="0">{
+func (c Client) Check() error <span class="cov8" title="1">{
 
-        ep := "/object/fingerprint/me"
         res := genericResponse{}
-        if err := c.doTypedRequest(http.MethodGet, ep, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
+        if err := c.doTypedRequest(http.MethodGet, fingerprintEndpoint, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
                 return errors.New(res.Message)
         }</span>
-        <span class="cov0" title="0">return nil</span>
+        <span class="cov8" title="1">return nil</span>
 
 }
 
-func (c Client) IsLocked() (bool, error) <span class="cov0" title="0">{
+func (c Client) Status() (Status, error) <span class="cov8" title="1">{
+        res := statusResponse{}
+        if err := c.doTypedRequest(http.MethodGet, "/status", nil, &amp;res); err != nil </span><span class="cov8" title="1">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">if !res.Success </span><span class="cov0" title="0">{
+                return "", errors.New(res.Message)
+        }</span>
+        <span class="cov8" title="1">return res.Data.Template.Status, nil</span>
+}
 
-        err := c.Check()
-        if err == nil </span><span class="cov0" title="0">{
+func (c Client) IsLocked() (bool, error) <span class="cov8" title="1">{
+        if c.Check() == nil </span><span class="cov8" title="1">{
                 return false, nil
         }</span>
-        <span class="cov0" title="0">if err.Error() == "Vault is locked." </span><span class="cov0" title="0">{
-                return true, nil
+        <span class="cov8" title="1">status, err := c.Status()
+        if err != nil </span><span class="cov0" title="0">{
+                return true, err
         }</span>
-        <span class="cov0" title="0">return true, err</span>
-
+        <span class="cov8" title="1">switch status </span>{
+        case StatusUnlocked:<span class="cov0" title="0">
+                return false, nil</span>
+        case StatusLocked:<span class="cov8" title="1">
+                return true, nil</span>
+        case StatusUnauthenticated:<span class="cov8" title="1">
+                return true, ErrUnauthenticated</span>
+        default:<span class="cov8" title="1">
+                return true, fmt.Errorf("unexpected bitwarden status: %q", status)</span>
+        }
 }
 
-func (c Client) Unlock(password string) error <span class="cov0" title="0">{
+func (c Client) Unlock(password string) error <span class="cov8" title="1">{
         ep := "/unlock"
         type request struct {
                 Password string `json:"password"`
@@ -282,56 +282,56 @@ func (c Client) Unlock(password string) error <span class="cov0" title="0">{
         if err := c.doTypedRequest(http.MethodPost, ep, req, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
                 return errors.New(res.Message)
         }</span>
-        <span class="cov0" title="0">return nil</span>
+        <span class="cov8" title="1">return nil</span>
 }
 
-func (c Client) Find(exp string) ([]ItemData, error) <span class="cov0" title="0">{
+func (c Client) Find(exp string) ([]ItemData, error) <span class="cov8" title="1">{
 
-        ep := fmt.Sprintf("/list/object/items?search=%s", exp)
+        ep := "/list/object/items?search=" + url.QueryEscape(exp)
         res := listResponse{}
 
         if err := c.doTypedRequest(http.MethodGet, ep, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
-                return nil, fmt.Errorf("failed to get item: %v", res)
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
+                return nil, fmt.Errorf("failed to find items: %s", res.Message)
         }</span>
-        <span class="cov0" title="0">return res.Data.Data, nil</span>
+        <span class="cov8" title="1">return res.Data.Data, nil</span>
 
 }
 
-func (c Client) GetItem(id string) (ItemData, error) <span class="cov0" title="0">{
+func (c Client) GetItem(id string) (ItemData, error) <span class="cov8" title="1">{
 
-        ep := fmt.Sprintf("/object/item/%s", id)
+        ep := "/object/item/" + url.PathEscape(id)
         res := itemResponse{}
         if err := c.doTypedRequest(http.MethodGet, ep, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return ItemData{}, err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
                 return ItemData{}, fmt.Errorf("failed to get item: %v", res.Message)
         }</span>
-        <span class="cov0" title="0">return res.Data, nil</span>
+        <span class="cov8" title="1">return res.Data, nil</span>
 
 }
 
-func (c Client) GetTOTP(id string) (TOTPData, error) <span class="cov0" title="0">{
+func (c Client) GetTOTP(id string) (TOTPData, error) <span class="cov8" title="1">{
 
-        ep := fmt.Sprintf("/object/totp/%s", id)
+        ep := "/object/totp/" + url.PathEscape(id)
         res := totpResponse{}
         if err := c.doTypedRequest(http.MethodGet, ep, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return TOTPData{}, err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
-                return TOTPData{}, fmt.Errorf("failed to get totp: %v", res)
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
+                return TOTPData{}, fmt.Errorf("failed to get totp: %s", res.Message)
         }</span>
-        <span class="cov0" title="0">return res.Data, nil</span>
+        <span class="cov8" title="1">return res.Data, nil</span>
 
 }
 
-func (c Client) Sync() error <span class="cov0" title="0">{
+func (c Client) Sync() error <span class="cov8" title="1">{
 
         ep := "/sync"
         res := genericResponse{}
@@ -339,10 +339,10 @@ func (c Client) Sync() error <span class="cov0" title="0">{
         if err := c.doTypedRequest(http.MethodPost, ep, nil, &amp;res); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov0" title="0">if !res.Success </span><span class="cov0" title="0">{
-                return fmt.Errorf("failed to sync bw vault: %v", res)
+        <span class="cov8" title="1">if !res.Success </span><span class="cov8" title="1">{
+                return fmt.Errorf("failed to sync bw vault: %s", res.Message)
         }</span>
-        <span class="cov0" title="0">return nil</span>
+        <span class="cov8" title="1">return nil</span>
 
 }
 </pre>
@@ -350,35 +350,256 @@ func (c Client) Sync() error <span class="cov0" title="0">{
 		<pre class="file" id="file1" style="display: none">package bitwarden
 
 import (
-        "github.com/rollicks-c/term"
+        "errors"
+        "fmt"
+        "net/http"
+        "os"
+        "time"
+
+        xterm "golang.org/x/term"
 )
 
-func (c Client) init() error <span class="cov0" title="0">{
+const (
+        appName             = "sb.bitwarden"
+        fingerprintEndpoint = "/object/fingerprint/me"
+        requestTimeout      = 60 * time.Second
+        unlockAttempts      = 3
+)
 
-        // check if already unlocked
-        isLocked, err := c.IsLocked()
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-        <span class="cov0" title="0">if !isLocked </span><span class="cov0" title="0">{
-                return nil
+var (
+        ErrLocked          = errors.New("bitwarden vault is locked")
+        ErrUnauthenticated = errors.New("bitwarden is not logged in, run: bw login")
+)
 
-        }</span>
-
-        // unlock with password
-        <span class="cov0" title="0">pw, err := term.PromptSecret("enter bitwarden password")
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-        <span class="cov0" title="0">if err := c.Unlock(pw); err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        <span class="cov0" title="0">return nil</span>
+type Client struct {
+        baseURL     string
+        http        *http.Client
+        prompt      func() (string, error)
+        interactive func() bool
 }
+
+type Option func(c *Client)
+
+func newClient(baseURL string, options ...Option) *Client <span class="cov8" title="1">{
+        client := &amp;Client{
+                baseURL:     baseURL,
+                http:        &amp;http.Client{Timeout: requestTimeout},
+                prompt:      promptPassword,
+                interactive: stdinIsTerminal,
+        }
+        for _, opt := range options </span><span class="cov0" title="0">{
+                opt(client)
+        }</span>
+        <span class="cov8" title="1">return client</span>
+}
+
+func (c Client) init() error <span class="cov8" title="1">{
+        locked, err := c.IsLocked()
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if !locked </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">if !c.interactive() </span><span class="cov8" title="1">{
+                return fmt.Errorf("%w: run it once in a terminal to unlock", ErrLocked)
+        }</span>
+        <span class="cov8" title="1">return c.unlockInteractively()</span>
+}
+
+func (c Client) unlockInteractively() error <span class="cov8" title="1">{
+        var lastErr error
+        for range unlockAttempts </span><span class="cov8" title="1">{
+                password, err := c.prompt()
+                if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if lastErr = c.Unlock(password); lastErr == nil </span><span class="cov8" title="1">{
+                        return nil
+                }</span>
+                <span class="cov8" title="1">_, _ = fmt.Fprintln(os.Stderr, lastErr.Error())</span>
+        }
+        <span class="cov8" title="1">return lastErr</span>
+}
+
+func promptPassword() (string, error) <span class="cov0" title="0">{
+        _, _ = fmt.Fprint(os.Stderr, "enter bitwarden password: ")
+        raw, err := xterm.ReadPassword(int(os.Stdin.Fd()))
+        _, _ = fmt.Fprintln(os.Stderr)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov0" title="0">return string(raw), nil</span>
+}
+
+func stdinIsTerminal() bool <span class="cov0" title="0">{
+        return xterm.IsTerminal(int(os.Stdin.Fd()))
+}</span>
 </pre>
 		
 		<pre class="file" id="file2" style="display: none">package bitwarden
+
+import (
+        "fmt"
+        "os"
+        "os/exec"
+        "path/filepath"
+        "strings"
+        "syscall"
+
+        "github.com/rollicks-c/configcove"
+)
+
+const (
+        dataDirEnv  = "BITWARDENCLI_APPDATA_DIR"
+        logFileName = "bw-serve.log"
+        logTailSize = 500
+)
+
+type detachedLauncher struct {
+        logPath  string
+        lookPath func(file string) (string, error)
+}
+
+func newDetachedLauncher() detachedLauncher <span class="cov8" title="1">{
+        return detachedLauncher{
+                logPath:  filepath.Join(configcove.ConfigDir(appName), logFileName),
+                lookPath: exec.LookPath,
+        }
+}</span>
+
+func (l detachedLauncher) name() string <span class="cov8" title="1">{
+        return "detached process"
+}</span>
+
+func (l detachedLauncher) available() bool <span class="cov8" title="1">{
+        _, err := l.lookPath("bw")
+        return err == nil
+}</span>
+
+func (l detachedLauncher) launch(spec serveSpec) error <span class="cov8" title="1">{
+        bw, err := l.lookPath("bw")
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if err := os.MkdirAll(filepath.Dir(l.logPath), 0o700); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">logFile, err := os.OpenFile(l.logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer logFile.Close()
+
+        cmd := exec.Command(bw, "serve", "--port", fmt.Sprint(spec.port))
+        cmd.Env = append(os.Environ(), dataDirEnv+"="+spec.dataDir)
+        cmd.Stdout = logFile
+        cmd.Stderr = logFile
+        cmd.SysProcAttr = &amp;syscall.SysProcAttr{Setsid: true}
+        if err := cmd.Start(); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return cmd.Process.Release()</span>
+}
+
+func (l detachedLauncher) diagnose() string <span class="cov8" title="1">{
+        raw, err := os.ReadFile(l.logPath)
+        if err != nil </span><span class="cov8" title="1">{
+                return "no log available"
+        }</span>
+        <span class="cov8" title="1">out := strings.TrimSpace(string(raw))
+        if len(out) &gt; logTailSize </span><span class="cov8" title="1">{
+                out = out[len(out)-logTailSize:]
+        }</span>
+        <span class="cov8" title="1">return out</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package bitwarden
+
+import (
+        "fmt"
+        "os"
+        "os/exec"
+        "strings"
+)
+
+const systemdUnit = "sb-bitwarden-serve"
+
+type commandRunner func(name string, args ...string) (string, error)
+
+type systemdLauncher struct {
+        run      commandRunner
+        lookPath func(file string) (string, error)
+}
+
+func newSystemdLauncher() systemdLauncher <span class="cov8" title="1">{
+        return systemdLauncher{run: runCommand, lookPath: exec.LookPath}
+}</span>
+
+func (l systemdLauncher) name() string <span class="cov8" title="1">{
+        return "systemd user service " + systemdUnit
+}</span>
+
+func (l systemdLauncher) available() bool <span class="cov8" title="1">{
+        for _, bin := range []string{"systemd-run", "systemctl", "bw"} </span><span class="cov8" title="1">{
+                if _, err := l.lookPath(bin); err != nil </span><span class="cov8" title="1">{
+                        return false
+                }</span>
+        }
+        <span class="cov8" title="1">return true</span>
+}
+
+func (l systemdLauncher) launch(spec serveSpec) error <span class="cov8" title="1">{
+        if l.isActive() </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+        <span class="cov8" title="1">bw, err := l.lookPath("bw")
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+
+        <span class="cov8" title="1">_, _ = l.run("systemctl", "--user", "reset-failed", systemdUnit)
+        out, err := l.run("systemd-run", l.runArgs(bw, spec)...)
+        if err != nil &amp;&amp; !l.isActive() </span><span class="cov8" title="1">{
+                return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (l systemdLauncher) runArgs(bw string, spec serveSpec) []string <span class="cov8" title="1">{
+        return []string{
+                "--user", "--quiet", "--collect",
+                "--unit=" + systemdUnit,
+                "--description=Bitwarden API server for secretblend",
+                "--property=Restart=on-failure",
+                "--property=RestartSec=2",
+                "--setenv=" + dataDirEnv + "=" + spec.dataDir,
+                "--setenv=PATH=" + os.Getenv("PATH"),
+                bw, "serve", "--port", fmt.Sprint(spec.port),
+        }
+}</span>
+
+func (l systemdLauncher) isActive() bool <span class="cov8" title="1">{
+        _, err := l.run("systemctl", "--user", "is-active", "--quiet", systemdUnit)
+        return err == nil
+}</span>
+
+func (l systemdLauncher) diagnose() string <span class="cov8" title="1">{
+        out, err := l.run("journalctl", "--user", "--unit", systemdUnit, "--lines", "5", "--no-pager", "--output", "cat")
+        if err != nil </span><span class="cov8" title="1">{
+                return "no journal available"
+        }</span>
+        <span class="cov8" title="1">return strings.TrimSpace(out)</span>
+}
+
+func runCommand(name string, args ...string) (string, error) <span class="cov8" title="1">{
+        out, err := exec.Command(name, args...).CombinedOutput()
+        return string(out), err
+}</span>
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package bitwarden
 
 import (
         "bytes"
@@ -394,167 +615,159 @@ type genericResponse struct {
         Data    map[string]interface{} `json:"data"`
 }
 
-func (c Client) doRequest(method, ep string, body io.Reader) ([]byte, error) <span class="cov0" title="0">{
+func (c Client) doRequest(method, ep string, body io.Reader) ([]byte, error) <span class="cov8" title="1">{
 
         // prep request
-        url := fmt.Sprint(c.apiServer.getURL(), ep)
-        req, err := http.NewRequest(method, url, body)
+        req, err := http.NewRequest(method, c.baseURL+ep, body)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov0" title="0">req.Header.Set("Content-Type", "application/json")
+        <span class="cov8" title="1">req.Header.Set("Content-Type", "application/json")
 
         // do request
-        res, err := http.DefaultClient.Do(req)
-        if err != nil </span><span class="cov0" title="0">{
+        res, err := c.http.Do(req)
+        if err != nil </span><span class="cov8" title="1">{
                 return nil, err
         }</span>
-        <span class="cov0" title="0">defer res.Body.Close()
+        <span class="cov8" title="1">defer res.Body.Close()
         payload, err := io.ReadAll(res.Body)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
         // done
-        <span class="cov0" title="0">return payload, nil</span>
+        <span class="cov8" title="1">return payload, nil</span>
 }
 
-func (c Client) doTypedRequest(method, ep string, body interface{}, response interface{}) error <span class="cov0" title="0">{
+func (c Client) doTypedRequest(method, ep string, body interface{}, response interface{}) error <span class="cov8" title="1">{
 
         // prep payload
         var payloadRaw io.Reader
-        if body != nil </span><span class="cov0" title="0">{
+        if body != nil </span><span class="cov8" title="1">{
                 payload, err := json.Marshal(body)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
 
                 }</span>
-                <span class="cov0" title="0">payloadRaw = bytes.NewReader(payload)</span>
+                <span class="cov8" title="1">payloadRaw = bytes.NewReader(payload)</span>
         }
 
         // do request
-        <span class="cov0" title="0">res, err := c.doRequest(method, ep, payloadRaw)
-        if err != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">res, err := c.doRequest(method, ep, payloadRaw)
+        if err != nil </span><span class="cov8" title="1">{
                 return err
         }</span>
 
         // parse response
-        <span class="cov0" title="0">err = json.Unmarshal(res, response)
-        if err != nil </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">err = json.Unmarshal(res, response)
+        if err != nil </span><span class="cov8" title="1">{
                 return fmt.Errorf("failed to parse response: %w", err)
         }</span>
-        <span class="cov0" title="0">return nil</span>
+        <span class="cov8" title="1">return nil</span>
 }
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">package bitwarden
+		<pre class="file" id="file5" style="display: none">package bitwarden
 
 import (
-        "bytes"
+        "errors"
         "fmt"
-        "github.com/rollicks-c/configcove"
-        "github.com/rollicks-c/secretblendproviders/internal/network"
-        "os"
-        "os/exec"
-        "syscall"
+        "net/http"
         "time"
 )
 
-type apiServer struct {
-        dataDir string
-}
-
 const (
-        appName = "sb.bitwarden"
+        defaultPort  = 8087
+        startTimeout = 20 * time.Second
+        pollInterval = 100 * time.Millisecond
+        probeTimeout = 2 * time.Second
 )
 
-func (s apiServer) start() error <span class="cov0" title="0">{
+type serveSpec struct {
+        dataDir string
+        port    int
+}
 
-        // re-use existing
-        pidCurrent, ok := configcove.Store(appName).LoadNumber("bitwarden.pid")
-        if ok </span><span class="cov0" title="0">{
-                if s.checkForRunningInstance(pidCurrent) </span><span class="cov0" title="0">{
+type launcher interface {
+        name() string
+        available() bool
+        launch(spec serveSpec) error
+        diagnose() string
+}
+
+type apiServer struct {
+        spec      serveSpec
+        launchers []launcher
+        probe     func(url string) bool
+        timeout   time.Duration
+        interval  time.Duration
+}
+
+func newAPIServer(dataDir string) *apiServer <span class="cov8" title="1">{
+        return &amp;apiServer{
+                spec:      serveSpec{dataDir: dataDir, port: defaultPort},
+                launchers: []launcher{newSystemdLauncher(), newDetachedLauncher()},
+                probe:     probeHTTP,
+                timeout:   startTimeout,
+                interval:  pollInterval,
+        }
+}</span>
+
+func (s apiServer) getURL() string <span class="cov8" title="1">{
+        return fmt.Sprintf("http://localhost:%d", s.spec.port)
+}</span>
+
+func (s apiServer) ensureRunning() error <span class="cov8" title="1">{
+        if s.probe(s.getURL()) </span><span class="cov8" title="1">{
+                return nil
+        }</span>
+
+        <span class="cov8" title="1">var failures []error
+        for _, l := range s.launchers </span><span class="cov8" title="1">{
+                if !l.available() </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">if err := l.launch(s.spec); err != nil </span><span class="cov8" title="1">{
+                        failures = append(failures, fmt.Errorf("%s: %w", l.name(), err))
+                        continue</span>
+                }
+                <span class="cov8" title="1">if err := s.awaitReady(); err != nil </span><span class="cov8" title="1">{
+                        return fmt.Errorf("%s: %w: %s", l.name(), err, l.diagnose())
+                }</span>
+                <span class="cov8" title="1">return nil</span>
+        }
+
+        <span class="cov8" title="1">if len(failures) == 0 </span><span class="cov8" title="1">{
+                return errors.New("no way to start the bitwarden api server: bw not found")
+        }</span>
+        <span class="cov8" title="1">return fmt.Errorf("failed to start the bitwarden api server: %w", errors.Join(failures...))</span>
+}
+
+func (s apiServer) awaitReady() error <span class="cov8" title="1">{
+        deadline := time.Now().Add(s.timeout)
+        for </span><span class="cov8" title="1">{
+                if s.probe(s.getURL()) </span><span class="cov8" title="1">{
                         return nil
                 }</span>
-        }
-
-        // create new
-        <span class="cov0" title="0">pidNew, err := s.startInstance()
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-        <span class="cov0" title="0">configcove.Store(appName).SaveNumber("bitwarden.pid", pidNew)
-
-        return nil</span>
-}
-
-func (s apiServer) startInstance() (int, error) <span class="cov0" title="0">{
-
-        // prep command
-        port := network.FindFreePort(8087)
-        cmd := exec.Command("bw", "serve", "--port", fmt.Sprintf("%d", port))
-        cmd.Env = append(cmd.Env, fmt.Sprintf("BITWARDENCLI_APPDATA_DIR=%s", s.dataDir))
-        errorReader := &amp;bytes.Buffer{}
-        cmd.Stderr = errorReader
-
-        // own process group to not tear down after exit parent
-        cmd.SysProcAttr = &amp;syscall.SysProcAttr{}
-        cmd.SysProcAttr.Setpgid = true
-
-        // await start
-        if err := cmd.Start(); err != nil </span><span class="cov0" title="0">{
-                return 0, err
-        }</span>
-        <span class="cov0" title="0">if err := s.awaitStart(cmd); err != nil </span><span class="cov0" title="0">{
-                return 0, err
-        }</span>
-        <span class="cov0" title="0">if err := s.awaitReadiness(errorReader); err != nil </span><span class="cov0" title="0">{
-                return 0, err
-        }</span>
-
-        <span class="cov0" title="0">return cmd.Process.Pid, nil</span>
-}
-
-func (s apiServer) checkForRunningInstance(pID int) bool <span class="cov0" title="0">{
-        proc, err := os.FindProcess(pID)
-        if err != nil </span><span class="cov0" title="0">{
-                return false
-        }</span>
-        <span class="cov0" title="0">if err := proc.Signal(syscall.Signal(0)); err != nil </span><span class="cov0" title="0">{
-                return false
-        }</span>
-        <span class="cov0" title="0">return true</span>
-}
-
-func (s apiServer) awaitStart(cmd *exec.Cmd) error <span class="cov0" title="0">{
-        ticker := time.NewTicker(10 * time.Millisecond)
-        defer ticker.Stop()
-        for </span><span class="cov0" title="0">{
-                select </span>{
-                case &lt;-ticker.C:<span class="cov0" title="0">
-                        if cmd.Process != nil </span><span class="cov0" title="0">{
-                                return nil
-                        }</span>
-                case &lt;-time.After(time.Second * 1):<span class="cov0" title="0">
-                        return fmt.Errorf("timeout waiting for server to start")</span>
-                }
+                <span class="cov8" title="1">if time.Now().After(deadline) </span><span class="cov8" title="1">{
+                        return fmt.Errorf("bitwarden api server not ready after %s", s.timeout)
+                }</span>
+                <span class="cov8" title="1">time.Sleep(s.interval)</span>
         }
 }
 
-func (s apiServer) awaitReadiness(errOut *bytes.Buffer) error <span class="cov0" title="0">{
-        &lt;-time.After(time.Second * 1)
-        if errOut.Len() &gt; 0 </span><span class="cov0" title="0">{
-                return fmt.Errorf("error starting server: %s", errOut.String())
+func probeHTTP(url string) bool <span class="cov8" title="1">{
+        client := http.Client{Timeout: probeTimeout}
+        res, err := client.Get(url + fingerprintEndpoint)
+        if err != nil </span><span class="cov8" title="1">{
+                return false
         }</span>
-        <span class="cov0" title="0">return nil</span>
+        <span class="cov8" title="1">_ = res.Body.Close()
+        return true</span>
 }
-
-func (s apiServer) getURL() string <span class="cov0" title="0">{
-        return "http://localhost:8087"
-}</span>
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package envvar
+		<pre class="file" id="file6" style="display: none">package envvar
 
 import (
         "github.com/rollicks-c/secretblend"
@@ -614,7 +827,7 @@ func (c Client) LoadSecret(uri string) (string, error) <span class="cov8" title=
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package envvar
+		<pre class="file" id="file7" style="display: none">package envvar
 
 import (
         "fmt"
@@ -651,35 +864,6 @@ func (c Client) injectVars(exp string) (string, error) <span class="cov8" title=
 
         <span class="cov8" title="1">return result, nil</span>
 
-}
-</pre>
-		
-		<pre class="file" id="file6" style="display: none">package network
-
-func FindFreePort(startPort int) int <span class="cov0" title="0">{
-        for port := startPort; port &lt;= 65535; port++ </span><span class="cov0" title="0">{
-                if isPortAvailable(port) </span><span class="cov0" title="0">{
-                        return port
-                }</span>
-        }
-        <span class="cov0" title="0">return -1</span> // No free port found
-}
-</pre>
-		
-		<pre class="file" id="file7" style="display: none">package network
-
-import (
-        "fmt"
-        "net"
-)
-
-func isPortAvailable(port int) bool <span class="cov0" title="0">{
-        ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-        if err != nil </span><span class="cov0" title="0">{
-                return false // Port is not available
-        }</span>
-        <span class="cov0" title="0">_ = ln.Close()
-        return true</span> // Port is available
 }
 </pre>
 		
