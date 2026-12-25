@@ -8,6 +8,7 @@ require (
 	github.com/rollicks-c/secretblend v0.0.0-20250418173422-1fdbdf92ffcd
 	github.com/rollicks-c/term v0.0.0-20250605091529-dbc74afed2da
 	github.com/stretchr/testify v1.11.1
+	golang.org/x/term v0.38.0
 )
 
 require (
@@ -30,7 +31,6 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/ryanuber/go-glob v1.0.0 // indirect
-	golang.org/x/crypto v0.46.0 // indirect
 	golang.org/x/net v0.48.0 // indirect
 	golang.org/x/sys v0.39.0 // indirect
 	golang.org/x/text v0.32.0 // indirect

@@ -17,15 +17,14 @@ type genericResponse struct {
 func (c Client) doRequest(method, ep string, body io.Reader) ([]byte, error) {
 
 	// prep request
-	url := fmt.Sprint(c.apiServer.getURL(), ep)
-	req, err := http.NewRequest(method, url, body)
+	req, err := http.NewRequest(method, c.baseURL+ep, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	// do request
-	res, err := http.DefaultClient.Do(req)
+	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
 	}

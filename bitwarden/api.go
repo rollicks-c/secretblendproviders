@@ -4,17 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/rollicks-c/configcove"
 	"github.com/rollicks-c/secretblend"
 )
-
-type Client struct {
-	apiServer *apiServer
-}
-
-type Option func(c *Client)
 
 func Register() error {
 
@@ -34,29 +29,17 @@ func Register() error {
 
 func NewClient(dataDir string, options ...Option) (*Client, error) {
 
-	// start api server
-	server := &apiServer{
-		dataDir: dataDir,
-	}
-	if err := server.start(); err != nil {
+	server := newAPIServer(dataDir)
+	if err := server.ensureRunning(); err != nil {
 		return nil, err
 	}
 
-	// create api client
-	client := &Client{
-		apiServer: server,
-	}
-	for _, opt := range options {
-		opt(client)
-	}
-
-	// get ready to accept requests
+	client := newClient(server.getURL(), options...)
 	if err := client.init(); err != nil {
 		return nil, err
 	}
 
 	return client, nil
-
 }
 
 func (c Client) LoadSecret(uri string) (string, error) {
@@ -140,9 +123,8 @@ func (c Client) LoadSecret(uri string) (string, error) {
 
 func (c Client) Check() error {
 
-	ep := "/object/fingerprint/me"
 	res := genericResponse{}
-	if err := c.doTypedRequest(http.MethodGet, ep, nil, &res); err != nil {
+	if err := c.doTypedRequest(http.MethodGet, fingerprintEndpoint, nil, &res); err != nil {
 		return err
 	}
 	if !res.Success {
@@ -152,17 +134,35 @@ func (c Client) Check() error {
 
 }
 
-func (c Client) IsLocked() (bool, error) {
+func (c Client) Status() (Status, error) {
+	res := statusResponse{}
+	if err := c.doTypedRequest(http.MethodGet, "/status", nil, &res); err != nil {
+		return "", err
+	}
+	if !res.Success {
+		return "", errors.New(res.Message)
+	}
+	return res.Data.Template.Status, nil
+}
 
-	err := c.Check()
-	if err == nil {
+func (c Client) IsLocked() (bool, error) {
+	if c.Check() == nil {
 		return false, nil
 	}
-	if err.Error() == "Vault is locked." {
-		return true, nil
+	status, err := c.Status()
+	if err != nil {
+		return true, err
 	}
-	return true, err
-
+	switch status {
+	case StatusUnlocked:
+		return false, nil
+	case StatusLocked:
+		return true, nil
+	case StatusUnauthenticated:
+		return true, ErrUnauthenticated
+	default:
+		return true, fmt.Errorf("unexpected bitwarden status: %q", status)
+	}
 }
 
 func (c Client) Unlock(password string) error {
@@ -185,14 +185,14 @@ func (c Client) Unlock(password string) error {
 
 func (c Client) Find(exp string) ([]ItemData, error) {
 
-	ep := fmt.Sprintf("/list/object/items?search=%s", exp)
+	ep := "/list/object/items?search=" + url.QueryEscape(exp)
 	res := listResponse{}
 
 	if err := c.doTypedRequest(http.MethodGet, ep, nil, &res); err != nil {
 		return nil, err
 	}
 	if !res.Success {
-		return nil, fmt.Errorf("failed to get item: %v", res)
+		return nil, fmt.Errorf("failed to find items: %s", res.Message)
 	}
 	return res.Data.Data, nil
 
@@ -200,7 +200,7 @@ func (c Client) Find(exp string) ([]ItemData, error) {
 
 func (c Client) GetItem(id string) (ItemData, error) {
 
-	ep := fmt.Sprintf("/object/item/%s", id)
+	ep := "/object/item/" + url.PathEscape(id)
 	res := itemResponse{}
 	if err := c.doTypedRequest(http.MethodGet, ep, nil, &res); err != nil {
 		return ItemData{}, err
@@ -214,13 +214,13 @@ func (c Client) GetItem(id string) (ItemData, error) {
 
 func (c Client) GetTOTP(id string) (TOTPData, error) {
 
-	ep := fmt.Sprintf("/object/totp/%s", id)
+	ep := "/object/totp/" + url.PathEscape(id)
 	res := totpResponse{}
 	if err := c.doTypedRequest(http.MethodGet, ep, nil, &res); err != nil {
 		return TOTPData{}, err
 	}
 	if !res.Success {
-		return TOTPData{}, fmt.Errorf("failed to get totp: %v", res)
+		return TOTPData{}, fmt.Errorf("failed to get totp: %s", res.Message)
 	}
 	return res.Data, nil
 
@@ -235,7 +235,7 @@ func (c Client) Sync() error {
 		return err
 	}
 	if !res.Success {
-		return fmt.Errorf("failed to sync bw vault: %v", res)
+		return fmt.Errorf("failed to sync bw vault: %s", res.Message)
 	}
 	return nil
 

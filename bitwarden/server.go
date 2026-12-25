@@ -1,105 +1,98 @@
 package bitwarden
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
-	"github.com/rollicks-c/configcove"
-	"github.com/rollicks-c/secretblendproviders/internal/network"
-	"os"
-	"os/exec"
-	"syscall"
+	"net/http"
 	"time"
 )
 
-type apiServer struct {
-	dataDir string
-}
-
 const (
-	appName = "sb.bitwarden"
+	defaultPort  = 8087
+	startTimeout = 20 * time.Second
+	pollInterval = 100 * time.Millisecond
+	probeTimeout = 2 * time.Second
 )
 
-func (s apiServer) start() error {
-
-	// re-use existing
-	pidCurrent, ok := configcove.Store(appName).LoadNumber("bitwarden.pid")
-	if ok {
-		if s.checkForRunningInstance(pidCurrent) {
-			return nil
-		}
-	}
-
-	// create new
-	pidNew, err := s.startInstance()
-	if err != nil {
-		return err
-	}
-	configcove.Store(appName).SaveNumber("bitwarden.pid", pidNew)
-
-	return nil
+type serveSpec struct {
+	dataDir string
+	port    int
 }
 
-func (s apiServer) startInstance() (int, error) {
-
-	// prep command
-	port := network.FindFreePort(8087)
-	cmd := exec.Command("bw", "serve", "--port", fmt.Sprintf("%d", port))
-	cmd.Env = append(cmd.Env, fmt.Sprintf("BITWARDENCLI_APPDATA_DIR=%s", s.dataDir))
-	errorReader := &bytes.Buffer{}
-	cmd.Stderr = errorReader
-
-	// own process group to not tear down after exit parent
-	cmd.SysProcAttr = &syscall.SysProcAttr{}
-	cmd.SysProcAttr.Setpgid = true
-
-	// await start
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	if err := s.awaitStart(cmd); err != nil {
-		return 0, err
-	}
-	if err := s.awaitReadiness(errorReader); err != nil {
-		return 0, err
-	}
-
-	return cmd.Process.Pid, nil
+type launcher interface {
+	name() string
+	available() bool
+	launch(spec serveSpec) error
+	diagnose() string
 }
 
-func (s apiServer) checkForRunningInstance(pID int) bool {
-	proc, err := os.FindProcess(pID)
-	if err != nil {
-		return false
-	}
-	if err := proc.Signal(syscall.Signal(0)); err != nil {
-		return false
-	}
-	return true
+type apiServer struct {
+	spec      serveSpec
+	launchers []launcher
+	probe     func(url string) bool
+	timeout   time.Duration
+	interval  time.Duration
 }
 
-func (s apiServer) awaitStart(cmd *exec.Cmd) error {
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			if cmd.Process != nil {
-				return nil
-			}
-		case <-time.After(time.Second * 1):
-			return fmt.Errorf("timeout waiting for server to start")
-		}
+func newAPIServer(dataDir string) *apiServer {
+	return &apiServer{
+		spec:      serveSpec{dataDir: dataDir, port: defaultPort},
+		launchers: []launcher{newSystemdLauncher(), newDetachedLauncher()},
+		probe:     probeHTTP,
+		timeout:   startTimeout,
+		interval:  pollInterval,
 	}
-}
-
-func (s apiServer) awaitReadiness(errOut *bytes.Buffer) error {
-	<-time.After(time.Second * 1)
-	if errOut.Len() > 0 {
-		return fmt.Errorf("error starting server: %s", errOut.String())
-	}
-	return nil
 }
 
 func (s apiServer) getURL() string {
-	return "http://localhost:8087"
+	return fmt.Sprintf("http://localhost:%d", s.spec.port)
+}
+
+func (s apiServer) ensureRunning() error {
+	if s.probe(s.getURL()) {
+		return nil
+	}
+
+	var failures []error
+	for _, l := range s.launchers {
+		if !l.available() {
+			continue
+		}
+		if err := l.launch(s.spec); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", l.name(), err))
+			continue
+		}
+		if err := s.awaitReady(); err != nil {
+			return fmt.Errorf("%s: %w: %s", l.name(), err, l.diagnose())
+		}
+		return nil
+	}
+
+	if len(failures) == 0 {
+		return errors.New("no way to start the bitwarden api server: bw not found")
+	}
+	return fmt.Errorf("failed to start the bitwarden api server: %w", errors.Join(failures...))
+}
+
+func (s apiServer) awaitReady() error {
+	deadline := time.Now().Add(s.timeout)
+	for {
+		if s.probe(s.getURL()) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("bitwarden api server not ready after %s", s.timeout)
+		}
+		time.Sleep(s.interval)
+	}
+}
+
+func probeHTTP(url string) bool {
+	client := http.Client{Timeout: probeTimeout}
+	res, err := client.Get(url + fingerprintEndpoint)
+	if err != nil {
+		return false
+	}
+	_ = res.Body.Close()
+	return true
 }
