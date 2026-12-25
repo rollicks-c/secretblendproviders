@@ -2,8 +2,27 @@ package bitwarden
 
 import "time"
 
+type Status string
+
+const (
+	StatusUnlocked        Status = "unlocked"
+	StatusLocked          Status = "locked"
+	StatusUnauthenticated Status = "unauthenticated"
+)
+
+type statusResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    struct {
+		Template struct {
+			Status Status `json:"status"`
+		} `json:"template"`
+	} `json:"data"`
+}
+
 type totpResponse struct {
 	Success bool     `json:"success"`
+	Message string   `json:"message"`
 	Data    TOTPData `json:"data"`
 }
 
@@ -20,6 +39,7 @@ type itemResponse struct {
 
 type listResponse struct {
 	Success bool     `json:"success"`
+	Message string   `json:"message"`
 	Data    listData `json:"data"`
 }
 
