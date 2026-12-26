@@ -57,39 +57,41 @@
 				
 				<option value="file0">github.com/rollicks-c/secretblendproviders/bitwarden/api.go (82.7%)</option>
 				
-				<option value="file1">github.com/rollicks-c/secretblendproviders/bitwarden/client.go (71.4%)</option>
+				<option value="file1">github.com/rollicks-c/secretblendproviders/bitwarden/client.go (64.5%)</option>
 				
 				<option value="file2">github.com/rollicks-c/secretblendproviders/bitwarden/launch_detached.go (89.3%)</option>
 				
 				<option value="file3">github.com/rollicks-c/secretblendproviders/bitwarden/launch_systemd.go (100.0%)</option>
 				
-				<option value="file4">github.com/rollicks-c/secretblendproviders/bitwarden/requests.go (88.0%)</option>
+				<option value="file4">github.com/rollicks-c/secretblendproviders/bitwarden/prompt.go (100.0%)</option>
 				
-				<option value="file5">github.com/rollicks-c/secretblendproviders/bitwarden/server.go (100.0%)</option>
+				<option value="file5">github.com/rollicks-c/secretblendproviders/bitwarden/requests.go (88.0%)</option>
 				
-				<option value="file6">github.com/rollicks-c/secretblendproviders/envvar/api.go (43.8%)</option>
+				<option value="file6">github.com/rollicks-c/secretblendproviders/bitwarden/server.go (100.0%)</option>
 				
-				<option value="file7">github.com/rollicks-c/secretblendproviders/envvar/inject.go (100.0%)</option>
+				<option value="file7">github.com/rollicks-c/secretblendproviders/envvar/api.go (43.8%)</option>
 				
-				<option value="file8">github.com/rollicks-c/secretblendproviders/onepassword/api.go (0.0%)</option>
+				<option value="file8">github.com/rollicks-c/secretblendproviders/envvar/inject.go (100.0%)</option>
 				
-				<option value="file9">github.com/rollicks-c/secretblendproviders/prompt/api.go (0.0%)</option>
+				<option value="file9">github.com/rollicks-c/secretblendproviders/onepassword/api.go (0.0%)</option>
 				
-				<option value="file10">github.com/rollicks-c/secretblendproviders/vault/api.go (0.0%)</option>
+				<option value="file10">github.com/rollicks-c/secretblendproviders/prompt/api.go (0.0%)</option>
 				
-				<option value="file11">github.com/rollicks-c/secretblendproviders/vault/auth.go (0.0%)</option>
+				<option value="file11">github.com/rollicks-c/secretblendproviders/vault/api.go (0.0%)</option>
 				
-				<option value="file12">github.com/rollicks-c/secretblendproviders/vault/auth_approle.go (0.0%)</option>
+				<option value="file12">github.com/rollicks-c/secretblendproviders/vault/auth.go (0.0%)</option>
 				
-				<option value="file13">github.com/rollicks-c/secretblendproviders/vault/auth_jwt.go (0.0%)</option>
+				<option value="file13">github.com/rollicks-c/secretblendproviders/vault/auth_approle.go (0.0%)</option>
 				
-				<option value="file14">github.com/rollicks-c/secretblendproviders/vault/auth_token.go (0.0%)</option>
+				<option value="file14">github.com/rollicks-c/secretblendproviders/vault/auth_jwt.go (0.0%)</option>
 				
-				<option value="file15">github.com/rollicks-c/secretblendproviders/vault/auth_userpath.go (0.0%)</option>
+				<option value="file15">github.com/rollicks-c/secretblendproviders/vault/auth_token.go (0.0%)</option>
 				
-				<option value="file16">github.com/rollicks-c/secretblendproviders/vault/client.go (0.0%)</option>
+				<option value="file16">github.com/rollicks-c/secretblendproviders/vault/auth_userpath.go (0.0%)</option>
 				
-				<option value="file17">github.com/rollicks-c/secretblendproviders/vault/provider.go (0.0%)</option>
+				<option value="file17">github.com/rollicks-c/secretblendproviders/vault/client.go (0.0%)</option>
+				
+				<option value="file18">github.com/rollicks-c/secretblendproviders/vault/provider.go (0.0%)</option>
 				
 				</select>
 			</div>
@@ -423,13 +425,18 @@ func (c Client) unlockInteractively() error <span class="cov8" title="1">{
 }
 
 func promptPassword() (string, error) <span class="cov0" title="0">{
-        _, _ = fmt.Fprint(os.Stderr, "enter bitwarden password: ")
-        raw, err := xterm.ReadPassword(int(os.Stdin.Fd()))
-        _, _ = fmt.Fprintln(os.Stderr)
+        fd := int(os.Stdin.Fd())
+        state, err := xterm.MakeRaw(fd)
         if err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
-        <span class="cov0" title="0">return string(raw), nil</span>
+        <span class="cov0" title="0">defer func() </span><span class="cov0" title="0">{
+                _ = xterm.Restore(fd, state)
+                _, _ = fmt.Fprintln(os.Stderr)
+        }</span>()
+
+        <span class="cov0" title="0">_, _ = fmt.Fprint(os.Stderr, "enter bitwarden password: ")
+        return readSecret(os.Stdin)</span>
 }
 
 func stdinIsTerminal() bool <span class="cov0" title="0">{
@@ -602,6 +609,48 @@ func runCommand(name string, args ...string) (string, error) <span class="cov8" 
 		<pre class="file" id="file4" style="display: none">package bitwarden
 
 import (
+        "errors"
+        "io"
+        "unicode/utf8"
+)
+
+const (
+        keyInterrupt = 0x03
+        keyEOF       = 0x04
+        keyBackspace = 0x08
+        keyDelete    = 0x7f
+)
+
+var ErrPromptAborted = errors.New("password prompt aborted")
+
+func readSecret(input io.Reader) (string, error) <span class="cov8" title="1">{
+        var secret []byte
+        key := make([]byte, 1)
+        for </span><span class="cov8" title="1">{
+                if _, err := input.Read(key); err != nil </span><span class="cov8" title="1">{
+                        if errors.Is(err, io.EOF) </span><span class="cov8" title="1">{
+                                return "", ErrPromptAborted
+                        }</span>
+                        <span class="cov8" title="1">return "", err</span>
+                }
+                <span class="cov8" title="1">switch key[0] </span>{
+                case '\r', '\n':<span class="cov8" title="1">
+                        return string(secret), nil</span>
+                case keyInterrupt, keyEOF:<span class="cov8" title="1">
+                        return "", ErrPromptAborted</span>
+                case keyBackspace, keyDelete:<span class="cov8" title="1">
+                        _, size := utf8.DecodeLastRune(secret)
+                        secret = secret[:len(secret)-size]</span>
+                default:<span class="cov8" title="1">
+                        secret = append(secret, key[0])</span>
+                }
+        }
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package bitwarden
+
+import (
         "bytes"
         "encoding/json"
         "fmt"
@@ -667,7 +716,7 @@ func (c Client) doTypedRequest(method, ep string, body interface{}, response int
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package bitwarden
+		<pre class="file" id="file6" style="display: none">package bitwarden
 
 import (
         "errors"
@@ -767,7 +816,7 @@ func probeHTTP(url string) bool <span class="cov8" title="1">{
 }
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">package envvar
+		<pre class="file" id="file7" style="display: none">package envvar
 
 import (
         "github.com/rollicks-c/secretblend"
@@ -827,7 +876,7 @@ func (c Client) LoadSecret(uri string) (string, error) <span class="cov8" title=
 }
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package envvar
+		<pre class="file" id="file8" style="display: none">package envvar
 
 import (
         "fmt"
@@ -867,7 +916,7 @@ func (c Client) injectVars(exp string) (string, error) <span class="cov8" title=
 }
 </pre>
 		
-		<pre class="file" id="file8" style="display: none">package onepassword
+		<pre class="file" id="file9" style="display: none">package onepassword
 
 import (
         "bytes"
@@ -955,7 +1004,7 @@ func (c Client) GetItem(id, field string) (string, error) <span class="cov0" tit
 }
 </pre>
 		
-		<pre class="file" id="file9" style="display: none">package prompt
+		<pre class="file" id="file10" style="display: none">package prompt
 
 import (
         "fmt"
@@ -997,7 +1046,7 @@ func (c Client) LoadSecret(path string) (string, error) <span class="cov0" title
 }
 </pre>
 		
-		<pre class="file" id="file10" style="display: none">package vault
+		<pre class="file" id="file11" style="display: none">package vault
 
 import (
         "fmt"
@@ -1252,7 +1301,7 @@ func CompareSecrets(s1, s2 Secret) bool <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file11" style="display: none">package vault
+		<pre class="file" id="file12" style="display: none">package vault
 
 import (
         "fmt"
@@ -1352,7 +1401,7 @@ func (am *authManager) renewToken() error <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file12" style="display: none">package vault
+		<pre class="file" id="file13" style="display: none">package vault
 
 import (
         "github.com/hashicorp/vault/api"
@@ -1380,7 +1429,7 @@ func (tar tokenProviderAppRole) Authenticate(apiClient *api.Client) (*api.Secret
 }
 </pre>
 		
-		<pre class="file" id="file13" style="display: none">package vault
+		<pre class="file" id="file14" style="display: none">package vault
 
 import (
         "github.com/hashicorp/vault/api"
@@ -1406,7 +1455,7 @@ func (tp *tokenProviderJWT) Authenticate(apiClient *api.Client) (*api.SecretAuth
 }
 </pre>
 		
-		<pre class="file" id="file14" style="display: none">package vault
+		<pre class="file" id="file15" style="display: none">package vault
 
 import (
         "github.com/hashicorp/vault/api"
@@ -1425,7 +1474,7 @@ func (td tokenProviderDirect) Authenticate(apiClient *api.Client) (*api.SecretAu
 }</span>
 </pre>
 		
-		<pre class="file" id="file15" style="display: none">package vault
+		<pre class="file" id="file16" style="display: none">package vault
 
 import (
         "fmt"
@@ -1454,7 +1503,7 @@ func (up tokenProviderUserPass) Authenticate(apiClient *api.Client) (*api.Secret
 }
 </pre>
 		
-		<pre class="file" id="file16" style="display: none">package vault
+		<pre class="file" id="file17" style="display: none">package vault
 
 import (
         "fmt"
@@ -1520,7 +1569,7 @@ func (c Client) fixMetaPathForV2(secretPath string) string <span class="cov0" ti
 }</span>
 </pre>
 		
-		<pre class="file" id="file17" style="display: none">package vault
+		<pre class="file" id="file18" style="display: none">package vault
 
 type Provider struct {
         client *Client
