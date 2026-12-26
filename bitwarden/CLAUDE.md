@@ -27,6 +27,11 @@ that fails, to tell locked from logged out.
 Without a terminal it returns `ErrLocked` at once, so scripts and agents fail fast. Prompt and
 warnings go to stderr, so stdout stays clean for `$(...)` captures.
 
+The prompt puts the terminal in raw mode and reads keys itself (`prompt.go`). Ctrl-C therefore
+arrives as a byte and returns `ErrPromptAborted` through the normal path, which restores the
+terminal. Reading with echo off but signals on would let SIGINT kill the process with echo still
+off.
+
 ## Tests
 
 Everything runs against `fakeAPI` (an `httptest` stand-in for `bw serve`) and fake launchers. No
