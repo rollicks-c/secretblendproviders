@@ -74,13 +74,18 @@ func (c Client) unlockInteractively() error {
 }
 
 func promptPassword() (string, error) {
-	_, _ = fmt.Fprint(os.Stderr, "enter bitwarden password: ")
-	raw, err := xterm.ReadPassword(int(os.Stdin.Fd()))
-	_, _ = fmt.Fprintln(os.Stderr)
+	fd := int(os.Stdin.Fd())
+	state, err := xterm.MakeRaw(fd)
 	if err != nil {
 		return "", err
 	}
-	return string(raw), nil
+	defer func() {
+		_ = xterm.Restore(fd, state)
+		_, _ = fmt.Fprintln(os.Stderr)
+	}()
+
+	_, _ = fmt.Fprint(os.Stderr, "enter bitwarden password: ")
+	return readSecret(os.Stdin)
 }
 
 func stdinIsTerminal() bool {
